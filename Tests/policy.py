@@ -91,7 +91,7 @@ class Policy(unittest.TestCase):
         self.assertIn('--draft --verify-tag', release)
         self.assertNotIn('--target', release)
         self.assertNotRegex(ci, r'(?m)^  (?:pull_request|push:\n    branches):')
-        self.assertEqual(release.count('/commits/tags/$RELEASE_TAG'), 3)
+        self.assertEqual(release.count('/commits/refs/tags/$RELEASE_TAG'), 3)
 
     def test_release_build_requires_exact_existing_tag(self) -> None:
         release = (ROOT/'.github/workflows/release.yml').read_text()
@@ -100,7 +100,7 @@ class Policy(unittest.TestCase):
         mocked_cli = textwrap.dedent('''\
             git() { printf '%s\\n' "$GITHUB_SHA"; }
             gh() {
-              [[ "$2" == "repos/group/component/commits/tags/$EXPECTED_TAG" ]] || exit 2
+              [[ "$2" == "repos/group/component/commits/refs/tags/$EXPECTED_TAG" ]] || exit 2
               [[ -n "$TAG_SHA" ]] || exit 1
               printf '%s\\n' "$TAG_SHA"
             }

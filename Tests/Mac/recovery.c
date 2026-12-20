@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
@@ -85,7 +86,8 @@ int32_t recovery_quality(const float *samples,int32_t count,RecoveryQuality *r) 
     if(!dry) return -1;
     float *wet=dry+blocks*frames;
     int status=-2;
-    for(int b=-warmup;b<blocks;b++) {
+    int b=-warmup;
+    for(;b<blocks;b++) {
         float input[frames]={0},tmp[frames];
         if(b>=0) for(int i=0;i<frames;i++) {
             float value=samples[b*hop+i/3];
@@ -118,6 +120,12 @@ int32_t recovery_quality(const float *samples,int32_t count,RecoveryQuality *r) 
     if(r->measured>=(blocks+warmup)/3*3)
         status=fabs(r->targetBefore-r->targetAfter)<6 && r->otherBefore-r->otherAfter>20;
 done:
+    if(status<0) {
+        NLStats s=nl_stats(current);
+        fprintf(stderr,"replay block=%d mode=%d measured=%llu initial=%llu missing=%llu reference=%llu overdue=%llu/%llu early=%llu/%llu input=%llu/%llu generation=%llu/%llu\n",
+          b,s.mode,s.measured,initial.measured,s.missing,nl_stats(reference).missing,s.overdue,initial.overdue,
+          s.earlyFades,initial.earlyFades,s.inputErrors,initial.inputErrors,nl_test_generation(current),generation);
+    }
     free(dry);
     return status;
 }

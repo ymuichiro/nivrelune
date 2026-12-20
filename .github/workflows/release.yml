@@ -48,7 +48,7 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
           version=$(cat VERSION)
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_TAG" == "v$version" ]] || exit 1
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build release binaries with no signing rights
@@ -90,8 +90,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$RELEASE_TAG" == "v$(cat VERSION)" && $RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
       - name: Validate, sign, notarize, staple and verify
         id: sign
         shell: bash
@@ -138,8 +138,8 @@ jobs:
           pkg="Nivrelune-$VERSION-release.pkg"
           printf '%s  %s\n' "$EXPECTED" "$pkg" | cmp - SHA256SUMS
           sha256sum --check --strict SHA256SUMS
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
           gh release create "$RELEASE_TAG" "$pkg" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag --title "Nivrelune $VERSION" \
             --notes "Apple Silicon / macOS 15+. Source commit $GITHUB_SHA. See README.md for setup and fallback behavior. The 50 ms latency goal is not met by the default configuration."
