@@ -1,0 +1,18 @@
+[package]
+name = "nivrelune_core"
+version = "1.2.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[profile.release]
+panic = "abort"
+
+
+[dependencies]
+libc = "0.2.186"
+
+[features]
+testing = []

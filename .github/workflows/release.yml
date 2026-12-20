@@ -1,0 +1,145 @@
+name: Signed macOS draft
+run-name: Signed macOS draft at ${{ github.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing vX.Y.Z tag verified by the shared local release CLI"
+        type: string
+        required: true
+      authorized:
+        description: "I verified the tag and approve signing, notarization and upload with a public certificate name"
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+concurrency:
+  group: apple-distribution
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && inputs.authorized && inputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+  build:
+    needs: verify
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.stage.outputs.digest }}
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version and source
+        id: check
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          version=$(cat VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_TAG" == "v$version" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build release binaries with no signing rights
+        id: stage
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ORT_DISABLE_TELEMETRY: "1"
+        run: bash build.sh candidate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.stage.outputs.root }}/
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.authorized
+    runs-on: macos-15
+    timeout-minutes: 55
+    environment: apple-signing
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      sha: ${{ steps.sign.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/root
+          digest-mismatch: error
+      - name: Verify the release tag before obtaining signing credentials
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" == "v$(cat VERSION)" && $RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+      - name: Validate, sign, notarize, staple and verify
+        id: sign
+        shell: bash
+        env:
+          PAYLOAD_SHA256: ${{ needs.build.outputs.digest }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_VAULT_NAME: ${{ vars.AZURE_VAULT_NAME }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
+          /usr/bin/python3 -IB Scripts/sign.py
+          echo "sha=$(cut -d' ' -f1 build/signed/SHA256SUMS)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/signed/*.pkg
+            build/signed/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+  draft:
+    needs: [build, sign]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release
+          digest-mismatch: error
+      - name: Create a draft for the verified commit only
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          EXPECTED: ${{ needs.sign.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $EXPECTED =~ ^[a-f0-9]{64}$ && "$RELEASE_TAG" == "v$VERSION" ]] || exit 1
+          pkg="Nivrelune-$VERSION-release.pkg"
+          printf '%s  %s\n' "$EXPECTED" "$pkg" | cmp - SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+          gh release create "$RELEASE_TAG" "$pkg" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --title "Nivrelune $VERSION" \
+            --notes "Apple Silicon / macOS 15+. Source commit $GITHUB_SHA. See README.md for setup and fallback behavior. The 50 ms latency goal is not met by the default configuration."

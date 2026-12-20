@@ -1,0 +1,36 @@
+name: Verify
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+env:
+  ORT_DISABLE_TELEMETRY: "1"
+jobs:
+  safety:
+    name: Publication checks and sanitizers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -IB Scripts/public.py
+      - run: python3 -IB Tests/policy.py
+      - run: bash Scripts/audit.sh
+  mac:
+    name: Apple Silicon package and integration
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash Tests/mac.sh
+      - run: bash Tests/sanitize.sh
+      - name: Compile release trust checks without developer credentials
+        run: APPLE_TEAM_ID=TEST123456 NL_OFFLINE=1 bash build.sh candidate

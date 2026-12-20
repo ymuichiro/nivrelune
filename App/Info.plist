@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>ja</string>
+<key>CFBundleDisplayName</key><string>Nivrelune</string>
+<key>CFBundleName</key><string>Nivrelune</string>
+<key>CFBundleIdentifier</key><string>jp.nivrelune.app</string>
+<key>CFBundleExecutable</key><string>Nivrelune</string>
+<key>CFBundleIconFile</key><string>Nivrelune.icns</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>本人の声の登録、通話用の仮想マイクへの出力、原音と分離後の比較録音に使います。音声はこのMac内で処理し、比較録音はアプリの終了時に消去します。</string>
+</dict></plist>

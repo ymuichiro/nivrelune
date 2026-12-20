@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>jp.nivrelune.test.reader</string>
+  <key>CFBundleName</key><string>Nivrelune E2E</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>仮想マイクの出力を検査し、信号、無音、音切れの件数を数えます。音声は保存しません。</string>
+</dict>
+</plist>

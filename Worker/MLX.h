@@ -1,0 +1,9 @@
+#include "../Core/include/worker.h"
+#include <mlx/c/array.h>
+#include <mlx/c/compile.h>
+#include <mlx/c/device.h>
+#include <mlx/c/error.h>
+#include <mlx/c/metal.h>
+#include <mlx/c/ops.h>
+#include <mlx/c/stream.h>
+#include <mlx/c/transforms.h>

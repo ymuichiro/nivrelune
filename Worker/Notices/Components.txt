@@ -1,0 +1,100 @@
+Nivrelune で使用する外部コンポーネント
+
+VoxLock v2 1.2.0  ｜  Apache License 2.0
+
+Arbaz Siddiqui, VoxLock
+https://github.com/arbazsiddiqui/voxlock/releases/tag/sherpa-onnx-models-v2
+https://huggingface.co/arbazsiddiqui/voxlock/tree/2413b292bc2c337bfc19a9802aaf3e011e68e9c4/onnx/v2
+
+登録用の voxlock_enroll.onnx は fp32、分離用の voxlock_chunk_int8.onnx は
+LSTM の重みを int8 化した版です。配布元が sherpa-onnx 用のメタデータを追加した
+ファイルを、そのまま収録しました。配布元は上記リリースで重みのライセンスを
+Apache-2.0 と明示しています。ライセンス全文は Apache-2.0.txt、配布元の
+権利表示は VoxLock-NOTICE.txt を参照してください。元のリポジトリ全体の
+権利表示には、本製品に収録していないブラウザ用ランタイムや音源も含まれます。
+
+sherpa-onnx の VoxLock 処理  ｜  Apache License 2.0
+
+Copyright (c) 2026 Arbaz Siddiqui
+https://github.com/k2-fsa/sherpa-onnx/tree/b944a685cac33bf6a6c9eed564dfa49b5a4f770b/sherpa-onnx/csrc
+
+音声処理コアは speech-denoiser-voxlock-stream.h および
+offline-speech-denoiser-voxlock-model.cc の処理を変更して利用しています。
+登録特徴の受け渡し、固定フレーム数の推論、プロセス間通信、入力検証を追加し、
+VoxLock v2 の固定形状・16 kHz 入力に限定しました。ライセンス全文は
+Apache-2.0.txt を参照してください。
+
+ONNX Runtime 1.32.0  ｜  MIT License
+
+Copyright (c) Microsoft Corporation
+https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0
+
+onnxruntime-osx-arm64-1.32.0.tgz のヘッダーと libonnxruntime.1.32.0.dylib を
+使用しています。アプリではライブラリを上流のインストール名に合わせて
+libonnxruntime.1.dylib として配置し、アプリの署名者が再署名します。
+ライセンス全文と依存ライブラリの表記は ONNX-Runtime-MIT.txt および
+ONNX-Runtime-ThirdPartyNotices.txt を参照してください。
+ONNX-Runtime-Privacy.md は配布元の原文です。Nivrelune はテレメトリを明示的に無効化します。
+
+MLX 0.33.0  ｜  MIT License
+
+Copyright © 2023 Apple Inc.
+https://github.com/ml-explore/mlx/tree/v0.33.0
+https://pypi.org/project/mlx-metal/0.33.0/
+
+macOS 15.0 arm64 用の公式 mlx_metal wheel に収録される libmlx.dylib、
+同リポジトリの JACCL (libjaccl.dylib)、Metal ライブラリを使用します。
+MLX を使う別プロセスには wheel の MIT ライセンス全文を MLX-MIT.txt として同梱します。
+MLX-C（revision 3a6834635226a4c3d72135ade8a5cbc8fd2cfd76）の C API を静的リンクし、
+MLX 0.33 との互換性のため、未使用の quantized_matmul ラッパーに既定の引数を補っています。
+https://github.com/ml-explore/mlx-c/tree/3a6834635226a4c3d72135ade8a5cbc8fd2cfd76
+MLX-C の MIT ライセンス全文を MLX-C-MIT.txt として同梱します。
+VoxLock の .nlmlx ファイルは上記の ONNX 重みをネイティブワーカー向けに変換したもので、
+元の Apache-2.0 の権利表示を保持します。
+
+開発用の試験音源  ｜  CC BY 4.0
+
+試験時に限り Worker/Tests に VoxLock の公開サンプルを取得します。
+利用者の音声は含みません。アプリへのインストール対象外です。
+
+LibriSpeech ASR corpus, test-clean, SLR12
+Vassil Panayotov, Guoguo Chen, Daniel Povey, Sanjeev Khudanpur (2015)
+https://www.openslr.org/12/
+https://creativecommons.org/licenses/by/4.0/
+
+VoxLock demo, Arbaz Siddiqui
+https://github.com/arbazsiddiqui/voxlock/releases/tag/sherpa-onnx-models-v2
+
+voxlock_test_call.wav は、上記コーパスの話者 2 名に室内の音響条件を加えて
+VoxLock の配布元が合成した音源です。voxlock_test_voice_sample.wav は
+この合成音源を VoxLock fp32 で処理し、音量の大きい 3 秒間を配布元が抽出した
+ものです。両方とも公開リリースから取得し、追加の加工はしていません。
+
+Rust libc 0.2.191 — MIT
+https://github.com/rust-lang/libc
+
+Copyright (c) The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
