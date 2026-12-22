@@ -55,8 +55,18 @@ jobs:
         id: stage
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
           ORT_DISABLE_TELEMETRY: "1"
-        run: bash build.sh candidate
+        run: |
+          [[ -n "$SPARKLE_PUBLIC_KEY" ]] || { echo "Missing SPARKLE_PUBLIC_ED_KEY secret." >&2; exit 1; }
+          bash build.sh candidate
+      - name: Stage binary payload without framework symlinks
+        shell: bash
+        env:
+          ROOT: ${{ steps.stage.outputs.root }}
+        run: |
+          [[ "$ROOT" == build/run.*/root ]] || exit 1
+          mv "$ROOT/Applications/Nivrelune.app/Contents/Frameworks/Sparkle.framework" "$RUNNER_TEMP/Sparkle.framework"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
@@ -67,11 +77,10 @@ jobs:
     needs: build
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.authorized
     runs-on: macos-15
-    timeout-minutes: 55
+    timeout-minutes: 90
     environment: apple-signing
     permissions:
       contents: read
-      id-token: write
     outputs:
       sha: ${{ steps.sign.outputs.sha }}
     steps:
@@ -92,24 +101,44 @@ jobs:
           [[ "$RELEASE_TAG" == "v$(cat VERSION)" && $RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
+      - name: Restore pinned framework and validate payload before signing
+        shell: bash
+        env:
+          PAYLOAD_SHA256: ${{ needs.build.outputs.digest }}
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          [[ "$PAYLOAD_SHA256" =~ ^[a-f0-9]{64}$ && -n "$SPARKLE_PUBLIC_KEY" ]] || exit 1
+          framework=build/incoming/root/Applications/Nivrelune.app/Contents/Frameworks/Sparkle.framework
+          [[ ! -e "$framework" && ! -L "$framework" ]] || exit 1
+          bash Packaging/fetch-sparkle.sh
+          ditto --norsrc build/sparkle/Sparkle.framework "$framework"
+          /usr/bin/python3 -IB Packaging/payload.py build/incoming/root "$PAYLOAD_SHA256" --require-key
       - name: Validate, sign, notarize, staple and verify
         id: sign
         shell: bash
         env:
           PAYLOAD_SHA256: ${{ needs.build.outputs.digest }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          AZURE_VAULT_NAME: ${{ vars.AZURE_VAULT_NAME }}
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
+          APPLE_APP_P12_BASE64: ${{ secrets.APPLE_APP_P12_BASE64 }}
+          APPLE_APP_P12_PASSWORD: ${{ secrets.APPLE_APP_P12_PASSWORD }}
+          APPLE_INSTALLER_P12_BASE64: ${{ secrets.APPLE_INSTALLER_P12_BASE64 }}
+          APPLE_INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_INSTALLER_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || exit 1
           /usr/bin/python3 -IB Scripts/sign.py
-          echo "sha=$(cut -d' ' -f1 build/signed/SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(shasum -a 256 build/signed/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             build/signed/*.pkg
+            build/signed/*.zip
+            build/signed/appcast*.xml
             build/signed/SHA256SUMS
           if-no-files-found: error
           retention-days: 1
@@ -135,11 +164,34 @@ jobs:
         run: |
           cd release
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $EXPECTED =~ ^[a-f0-9]{64}$ && "$RELEASE_TAG" == "v$VERSION" ]] || exit 1
-          pkg="Nivrelune-$VERSION-release.pkg"
-          printf '%s  %s\n' "$EXPECTED" "$pkg" | cmp - SHA256SUMS
+          [[ -f SHA256SUMS && ! -L SHA256SUMS ]] || exit 1
+          printf '%s  SHA256SUMS\n' "$EXPECTED" | sha256sum --check --strict
+          python3 - "$VERSION" <<'PY'
+          import pathlib, re, sys
+          version = re.escape(sys.argv[1])
+          asset_pattern = rf'Nivrelune-{version}-driver-([1-9][0-9]*)-release\.(pkg|zip)'
+          pattern = rf'({asset_pattern}|appcast(-driver-[1-9][0-9]*)?\.xml)'
+          files = []
+          for line in pathlib.Path("SHA256SUMS").read_text().splitlines():
+              match = re.fullmatch(r'([a-f0-9]{64})  ' + pattern, line)
+              if match is None:
+                  sys.exit("Unsafe checksum entry")
+              files.append(match.group(2))
+          assets = [m for name in files if (m := re.fullmatch(asset_pattern, name))]
+          if len(assets) != 2 or {m.group(2) for m in assets} != {"pkg", "zip"} or assets[0].group(1) != assets[1].group(1):
+              sys.exit("Missing or inconsistent release artifacts")
+          driver = int(assets[0].group(1))
+          feeds = [int(m.group(1)) for name in files if (m := re.fullmatch(r'appcast-driver-([1-9][0-9]*)\.xml', name))]
+          if (len(files) != len(set(files)) or "appcast.xml" not in files or not feeds
+              or min(feeds) != 4 or max(feeds) != driver or len(feeds) != driver - 3):
+              sys.exit("Incomplete or duplicate release entries")
+          actual = {p.name for p in pathlib.Path(".").iterdir() if p.is_file() and not p.is_symlink()}
+          if actual != set(files) | {"SHA256SUMS"} or len(list(pathlib.Path(".").iterdir())) != len(actual):
+              sys.exit("Unexpected release files")
+          PY
           sha256sum --check --strict SHA256SUMS
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
-          gh release create "$RELEASE_TAG" "$pkg" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          gh release create "$RELEASE_TAG" *.pkg *.zip appcast*.xml SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag --title "Nivrelune $VERSION" \
             --notes "Apple Silicon / macOS 15+. Source commit $GITHUB_SHA. See README.md for setup and fallback behavior. The 50 ms latency goal is not met by the default configuration."

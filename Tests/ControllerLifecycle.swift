@@ -97,12 +97,23 @@ private enum ControllerLifecycleTests {
         precondition(controller.comparisonPlaybackUID == routing.usb.uid && controller.comparisonPlaybackAvailable)
         precondition(controller.comparisonPlaybackVolume == 0.5 && routing.requests.isEmpty)
 
+        precondition(controller.canPresentUpdate && controller.reserveForUpdate())
+        controller.startStreaming()
+        controller.beginRegistration()
+        controller.beginComparison()
+        precondition(fixture_engine_count() == 0 && controller.registration == .idle && !controller.comparisonActive)
+        controller.releaseUpdateReservation()
+        precondition(controller.canPresentUpdate && !controller.updateReserved)
+
         authorization = .denied
         controller.startStreaming()
         precondition(fixture_engine_count() == 0 && !controller.streaming && controller.needsMicPermission)
+        precondition(controller.canPresentUpdate && controller.reserveForUpdate())
+        controller.releaseUpdateReservation()
         authorization = .authorized
         controller.retryIO()
         precondition(fixture_engine_count() == 1 && controller.streaming && fixture_engine_muted() == 0 && fixture_comparison_private() == 0)
+        precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         controller.playComparisonClip(.input)
         precondition(routing.requests.isEmpty)
         controller.stopStreaming()
@@ -111,6 +122,7 @@ private enum ControllerLifecycleTests {
 
         controller.beginRegistration()
         precondition(fixture_engine_count() == 1 && fixture_engine_muted() != 0 && !controller.streaming)
+        precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         precondition(!controller.canChangeMLX && controller.separationBackend == nil)
         controller.setMLXEnabled(false)
         precondition(controller.mlxEnabled)
@@ -133,6 +145,7 @@ private enum ControllerLifecycleTests {
         fixture_set_mlx_available(1)
         controller.beginComparison()
         precondition(controller.comparisonPreparing && fixture_engine_muted() != 0 && fixture_debug_armed() == 0 && fixture_comparison_private() != 0)
+        precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         precondition(controller.separationBackend == .mlx && !controller.canChangeMLX)
         controller.setMLXEnabled(false)
         precondition(controller.mlxEnabled)
@@ -162,6 +175,7 @@ private enum ControllerLifecycleTests {
         controller.playComparisonClip(.input)
         guard let inputPlayback = routing.requests.last?.player else { preconditionFailure("clip playback was not requested") }
         precondition(controller.comparisonPlayback == .input)
+        precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         precondition(inputPlayback.currentDevice == routing.hdmi.uid && inputPlayback.volume == 0.35)
         inputPlayback.currentTime = 1.25
         waitUntil { controller.comparisonPlaybackTime == 1.25 }

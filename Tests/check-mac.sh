@@ -27,6 +27,21 @@ if [[ -e "$scripts" || -L "$scripts" ]]; then
   [[ -z "$scripts_contents" ]] || { echo 'FAIL package contains scripts' >&2; exit 1; }
 fi
 python3 -IB Packaging/check-installed.py "$root" "$mode"
+sparkle="$app/Contents/Frameworks/Sparkle.framework"
+sparkle_code=("$sparkle" "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app"
+  "$sparkle/Versions/B/XPCServices/Installer.xpc" "$sparkle/Versions/B/XPCServices/Downloader.xpc")
+sparkle_bins=("$sparkle/Versions/B/Sparkle" "$sparkle/Versions/B/Autoupdate"
+  "$sparkle/Versions/B/Updater.app/Contents/MacOS/Updater"
+  "$sparkle/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer"
+  "$sparkle/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader")
+for bin in "${sparkle_bins[@]}"; do
+  [[ -x "$bin" ]] || exit 1
+  xcrun lipo "$bin" -verify_arch arm64
+  xcrun lipo "$bin" -verify_arch x86_64
+  xcrun vtool -show-build -arch arm64 "$bin" | grep -Eq 'minos 12\.0([[:space:]]|$)'
+done
+otool -L "$app/Contents/MacOS/Nivrelune" | grep -F '@rpath/Sparkle.framework/Versions/B/Sparkle' >/dev/null
+otool -l "$app/Contents/MacOS/Nivrelune" | awk '/LC_RPATH/{getline; getline; print $2}' | grep -Fx '@executable_path/../Frameworks' >/dev/null
 mlx_bins=()
 if [[ -f "$app/Contents/MacOS/NivreluneWorkerMLX" ]]; then
   mlx_worker="$app/Contents/MacOS/NivreluneWorkerMLX"
@@ -54,7 +69,7 @@ for bin in "$app/Contents/MacOS/Nivrelune" "$worker" "$lib" "$driver/Contents/Ma
   xcrun vtool -show-build "$bin" | grep -Eq "minos $minos([[:space:]]|$)"
 done
 codesign --verify --deep --strict "$app"
-for item in "$app" "$driver" "$worker" "$lib" ${mlx_bins[@]+"${mlx_bins[@]}"}; do
+for item in "$app" "$driver" "$worker" "$lib" "${sparkle_code[@]}" ${mlx_bins[@]+"${mlx_bins[@]}"}; do
   codesign --verify --strict "$item"
   if [[ "$mode" == release ]]; then
     codesign -dv --verbose=4 "$item" 2> "$work/signature"
@@ -69,7 +84,11 @@ for item in "$app" "$driver" "$worker" "$lib" ${mlx_bins[@]+"${mlx_bins[@]}"}; d
     grep -F 'Developer ID Installer:' "$work/identity" | grep -F "($team)" >/dev/null
   fi
 done
+for item in "${sparkle_code[@]}"; do
+  codesign -d --entitlements - --xml "$item" > "$work/sparkle-grants" 2>/dev/null
+  python3 -IB -c 'import sys,plistlib; raw=open(sys.argv[1],"rb").read(); sys.exit(bool(raw and plistlib.loads(raw)))' "$work/sparkle-grants"
+done
 codesign -dv "$worker" 2>&1 | grep -Fx 'Identifier=jp.nivrelune.worker' >/dev/null
 codesign -d --entitlements - --xml "$app" > "$work/grants" 2>/dev/null
 python3 -IB -c 'import sys,plistlib; sys.exit(plistlib.load(open(sys.argv[1],"rb")) != {"com.apple.security.device.audio-input":True})' "$work/grants"
-echo "PASS $mode installer payload, arm64, model hashes, entitlements and signatures"
+echo "PASS $mode installer payload, arm64, Sparkle framework, model hashes, entitlements and signatures"

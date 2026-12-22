@@ -11,6 +11,9 @@ private enum NivreluneApp {
     static func main() {
         var noCore = rlimit(rlim_cur: 0, rlim_max: 0)
         _ = setrlimit(RLIMIT_CORE, &noCore)
+        #if NL_MAC_APP
+        ManagedInstallation.prepare()
+        #endif
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.setActivationPolicy(.accessory)
@@ -74,6 +77,22 @@ private extension Controller {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let controller = Controller()
+    private lazy var updates: UpdateCoordinator = UpdateCoordinator(
+        feedURL: {
+            NivreluneUpdatePolicy.feedURL(driverInfoURL: NivreluneUpdatePolicy.driverInfoURL,
+                                         canReplaceApp: UpdatePolicy.canReplaceApp(at: Bundle.main.bundleURL))
+        },
+        permitsUpdate: { item in
+            guard let file = item.fileURL, !item.isInformationOnlyUpdate else { return false }
+            return NivreluneUpdatePolicy.permitsUpdate(
+                file: file, installationType: item.installationType,
+                installedDriverVersion: NivreluneUpdatePolicy.installedDriverVersion(infoURL: NivreluneUpdatePolicy.driverInfoURL),
+                canReplaceApp: UpdatePolicy.canReplaceApp(at: Bundle.main.bundleURL)
+            )
+        },
+        reserveForUpdate: { [weak self] in self?.controller.reserveForUpdate() ?? false },
+        releaseUpdateReservation: { [weak self] in self?.controller.releaseUpdateReservation() }
+    )
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var observation: AnyCancellable?
@@ -104,6 +123,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         popover.behavior = .transient
         let hosting = NSHostingController(rootView: Controls(
             controller: controller,
+            updates: updates,
+            checkForUpdates: { [weak self] in self?.checkForUpdates() },
             register: { [weak self] in self?.showRecording() },
             remove: { [weak self] in self?.confirmDeletion() },
             notices: { [weak self] in self?.showNotices() },
@@ -115,6 +136,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         hosting.sizingOptions = [.intrinsicContentSize, .preferredContentSize]
         popover.contentViewController = hosting
         controller.start()
+        updates.start()
         if !UserDefaults.standard.bool(forKey: "didShowMicGuide"), let button = statusItem.button {
             UserDefaults.standard.set(true, forKey: "didShowMicGuide")
             togglePopover(button)
@@ -179,11 +201,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         recording?.makeKeyAndOrderFront(nil)
     }
 
+    private func checkForUpdates() {
+        guard updates.canCheck, controller.canPresentUpdate else { return }
+        popover.performClose(nil)
+        NSApp.activate()
+        updates.checkForUpdates()
+    }
+
     private func showSettings() {
         popover.performClose(nil)
         NSApp.activate()
         if settings == nil {
-            settings = present(ProcessingSettings(controller: controller), title: "Nivrelune の設定")
+            settings = present(ProcessingSettings(controller: controller, updates: updates, checkForUpdates: { [weak self] in self?.checkForUpdates() }), title: "Nivrelune の設定")
         }
         settings?.makeKeyAndOrderFront(nil)
     }
@@ -255,7 +284,7 @@ private struct StreamingControl: View {
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("nl.streaming")
         .disabled(controller.registration.busy || controller.registrationPreparing || controller.comparisonBusy)
-        .disabled(controller.comparisonPlayback != nil)
+        .disabled(controller.comparisonPlayback != nil || controller.updateReserved)
     }
 }
 
@@ -352,7 +381,7 @@ private struct Recovery: View {
     var body: some View {
         HStack {
                 Button("詳細") { showingError = true }
-                Button("再試行") { controller.retryIO() }
+                Button("再試行") { controller.retryIO() }.disabled(controller.updateReserved)
                 if controller.needsMicPermission {
                     Button("権限設定を開く") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
@@ -374,6 +403,8 @@ private struct Recovery: View {
 @MainActor
 private struct Controls: View {
     @ObservedObject var controller: Controller
+    @ObservedObject var updates: UpdateCoordinator
+    let checkForUpdates: () -> Void
     let register: () -> Void
     let remove: () -> Void
     let notices: () -> Void
@@ -421,6 +452,10 @@ private struct Controls: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            if controller.updateReserved {
+                Text("アップデートの確認画面を閉じると音声処理を開始できます。")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             InputSelection(controller: controller)
             SystemInputSelection(controller: controller)
             Button {
@@ -460,6 +495,11 @@ private struct Controls: View {
                 Button("設定", action: settings)
                     .accessibilityIdentifier("nl.settings")
                 Button("ライセンス", action: notices)
+                if updates.updateAvailable {
+                    Button("アップデートがあります", action: checkForUpdates)
+                        .disabled(!updates.canCheck || !controller.canPresentUpdate)
+                        .accessibilityIdentifier("nl.update.available")
+                }
                 Spacer()
             }
             .buttonStyle(.borderless)
@@ -486,6 +526,8 @@ private struct Controls: View {
 @MainActor
 private struct ProcessingSettings: View {
     @ObservedObject var controller: Controller
+    @ObservedObject var updates: UpdateCoordinator
+    let checkForUpdates: () -> Void
     @State private var confirmSwitch = false
     @State private var requestedMLX = true
 
@@ -538,6 +580,34 @@ private struct ProcessingSettings: View {
                 Text("処理中に方式を切り替えると、一時的に原音となり周囲の声も届きます。")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            Text("アップデート").font(.headline)
+            LabeledContent("バージョン", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            Toggle("アップデートを自動的に確認", isOn: Binding(
+                get: { updates.automaticallyChecks },
+                set: { updates.setAutomaticChecks($0) }
+            ))
+            .toggleStyle(.switch)
+            .disabled(!updates.enabled)
+            .accessibilityIdentifier("nl.update.automatic")
+            Toggle("アップデートを自動的にダウンロードし、終了時にインストール", isOn: Binding(
+                get: { updates.automaticallyDownloads },
+                set: { updates.setAutomaticDownloads($0) }
+            ))
+            .toggleStyle(.switch)
+            .disabled(!updates.enabled || !updates.automaticallyChecks || !updates.allowsAutomaticDownloads)
+            .accessibilityIdentifier("nl.update.download")
+            Button(updates.updateAvailable ? "アップデートがあります" : "アップデートを確認", action: checkForUpdates)
+                .buttonStyle(.borderless)
+                .disabled(!updates.canCheck || !controller.canPresentUpdate)
+                .accessibilityIdentifier("nl.update.check")
+            if !updates.enabled {
+                Text("この環境ではアプリ内の更新を利用できません。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if !controller.canPresentUpdate {
+                Text("音声処理・録音・再生の終了後に確認できます。")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         .padding(24)
@@ -642,7 +712,7 @@ private struct VoiceRegistration: View {
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!controller.microphones.contains { $0.id == controller.selectedID })
-                    .disabled(controller.comparisonActive || controller.comparisonPreparing)
+                    .disabled(controller.comparisonActive || controller.comparisonPreparing || controller.updateReserved)
                 }
             }
         }
@@ -740,7 +810,7 @@ private struct ComparisonWindow: View {
         controller.comparisonPreparing
     }
 
-    private var playbackAllowed: Bool { !busy && !controller.streaming && controller.comparisonPlaybackAvailable }
+    private var playbackAllowed: Bool { !busy && !controller.streaming && !controller.updateReserved && controller.comparisonPlaybackAvailable }
 
     private var comparisonPlaying: Bool {
         controller.comparisonPlayback != nil
@@ -883,7 +953,7 @@ private struct ComparisonWindow: View {
                     Label("原音と分離後を5秒間録音", systemImage: "record.circle")
                 }
                     .buttonStyle(.borderedProminent)
-                    .disabled(busy || !controller.enrolled || controller.comparisonPlayback != nil || controller.selectedID.isEmpty)
+                    .disabled(busy || controller.updateReserved || !controller.enrolled || controller.comparisonPlayback != nil || controller.selectedID.isEmpty)
                     .accessibilityIdentifier("nl.comparison.recordComparison")
                 if !controller.enrolled {
                     Text("先に声を登録してください。").font(.caption).foregroundStyle(.secondary)

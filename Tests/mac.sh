@@ -8,6 +8,8 @@ export ORT_DISABLE_TELEMETRY=1 NL_BATCH=3
 xcrun --find swiftc >/dev/null
 xcrun --find clang >/dev/null
 python3 -IB Scripts/public.py
+bash Packaging/fetch-sparkle.sh
+python3 -IB Tests/update-feed.py
 python3 -IB Tests/policy.py
 if [[ ${NL_OFFLINE:-0} != 1 ]]; then cargo fetch --locked --manifest-path Core/Cargo.toml; fi
 bash Worker/prepare.sh --fetch

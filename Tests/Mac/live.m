@@ -19,8 +19,6 @@
 #include <string.h>
 #include <stdbool.h>
 
-static const char mlxWorkerPath[] = "/Applications/Nivrelune.app/Contents/MacOS/NivreluneWorkerMLX";
-static const char workerPath[] = "/Applications/Nivrelune.app/Contents/MacOS/NivreluneWorker";
 NSString *const bundleID = @"jp.nivrelune.app";
 NSString *const appPath = @"/Applications/Nivrelune.app";
 volatile sig_atomic_t interrupted = 0;
@@ -380,21 +378,53 @@ void launch() {
                                         configuration:NSWorkspaceOpenConfiguration.configuration
                                     completionHandler:nil];
 }
+bool expectedAppLocation(NSRunningApplication *app) {
+    NSString *personal = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/jp.nivrelune.app/Updates/Nivrelune.app"];
+    return app && [app.bundleIdentifier isEqual:bundleID] &&
+        ([app.bundleURL.path isEqual:appPath] || [app.bundleURL.path isEqual:personal]);
+}
+bool validAppLocation(NSRunningApplication *app) {
+    if (!expectedAppLocation(app))
+        return false;
+    if ([app.bundleURL.path isEqual:appPath])
+        return true;
+    NSBundle *seed = [NSBundle bundleWithPath:appPath];
+    NSBundle *copy = [NSBundle bundleWithURL:app.bundleURL];
+    if (![copy.bundleIdentifier isEqual:bundleID] ||
+        ![[copy objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:[seed objectForInfoDictionaryKey:@"CFBundleVersion"]])
+        return false;
+    SecStaticCodeRef original = NULL;
+    SecStaticCodeRef candidate = NULL;
+    SecRequirementRef requirement = NULL;
+    bool valid = SecStaticCodeCreateWithPath((__bridge CFURLRef)seed.bundleURL, kSecCSDefaultFlags, &original) == errSecSuccess &&
+        SecCodeCopyDesignatedRequirement(original, kSecCSDefaultFlags, &requirement) == errSecSuccess &&
+        SecStaticCodeCreateWithPath((__bridge CFURLRef)app.bundleURL, kSecCSDefaultFlags, &candidate) == errSecSuccess &&
+        SecStaticCodeCheckValidity(candidate, kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSNoNetworkAccess, requirement) == errSecSuccess;
+    if (requirement) CFRelease(requirement);
+    if (candidate) CFRelease(candidate);
+    if (original) CFRelease(original);
+    return valid;
+}
 NSRunningApplication *running() {
     NSArray<NSRunningApplication *> *apps = [NSRunningApplication runningApplicationsWithBundleIdentifier:bundleID];
     require(apps.count <= 1, "multiple copies of Nivrelune are running");
     NSRunningApplication *app = apps.firstObject;
-    require(!app || [app.bundleURL.path isEqual:appPath], "unexpected application location");
+    require(!app || validAppLocation(app), "unexpected application location or identity");
     return app;
 }
 bool isWorker(pid_t pid, pid_t parent) {
     if (pid < 2 || parent < 2)
         return false;
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:parent];
+    if (!expectedAppLocation(app))
+        return false;
+    NSString *cpu = [app.bundleURL.path stringByAppendingPathComponent:@"Contents/MacOS/NivreluneWorker"];
+    NSString *mlx = [app.bundleURL.path stringByAppendingPathComponent:@"Contents/MacOS/NivreluneWorkerMLX"];
     struct proc_bsdinfo p = {0};
     char path[PROC_PIDPATHINFO_MAXSIZE] = {0};
     return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &p, sizeof(p)) == sizeof(p) && p.pbi_ppid == (uint32_t)parent &&
            p.pbi_uid == geteuid() && proc_pidpath(pid, path, sizeof(path)) > 0 &&
-           (!strcmp(path, workerPath) || !strcmp(path, mlxWorkerPath));
+           (!strcmp(path, cpu.fileSystemRepresentation) || !strcmp(path, mlx.fileSystemRepresentation));
 }
 pid_t childWorker(pid_t parent) {
     pid_t children[128] = {0};

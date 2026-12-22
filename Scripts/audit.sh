@@ -18,7 +18,7 @@ tool gitleaks https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/git
 tool actionlint https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
   8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 "$work/actionlint" .github/workflows/*.yml
-shellcheck -S warning build.sh Uninstall.command Packaging/*.sh Scripts/*.sh Driver/*.sh Core/*.sh Tests/*.sh Tests/MLX/*.sh Worker/*.sh
+shellcheck -S warning build.sh Uninstall.command Packaging/*.sh Updates/*.sh Scripts/*.sh Driver/*.sh Core/*.sh Tests/*.sh Tests/MLX/*.sh Worker/*.sh
 "$work/gitleaks" dir --no-banner --redact=100 .
 if [[ -d .git ]] && git rev-parse --verify HEAD >/dev/null 2>&1; then
   "$work/gitleaks" git --no-banner --redact=100 --log-opts="--all" .

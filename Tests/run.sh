@@ -4,6 +4,11 @@ export ORT_DISABLE_TELEMETRY=1 MACOSX_DEPLOYMENT_TARGET=15.0
 cd "$(dirname "$0")/.."
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
+swiftc -parse-as-library -swift-version 5 Updates/UpdatePolicy.swift App/NivreluneUpdatePolicy.swift Tests/UpdatePolicyTests.swift -o "$out/UpdatePolicy"
+"$out/UpdatePolicy"
+swiftc -parse-as-library -swift-version 5 Updates/ManagedInstallation.swift Tests/ManagedInstallationTests.swift -o "$out/ManagedInstallation"
+"$out/ManagedInstallation"
+bash Tests/update-handoff.sh
 CARGO_TARGET_DIR="$out/cargo" cargo test --release --manifest-path Core/Cargo.toml --offline --locked
 bash Tests/build-fixture.sh "$out"
 swiftc -swift-version 5 -O -whole-module-optimization -parse-as-library -import-objc-header Audio/Bridge.h \

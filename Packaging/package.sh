@@ -21,10 +21,11 @@ case "$mode" in
       auth=(--keychain-profile "${NOTARY_PROFILE:?}")
     fi
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-      python3 -IB Packaging/payload.py "$root" "${PAYLOAD_SHA256:?}" >/dev/null
+      python3 -IB Packaging/payload.py "$root" "${PAYLOAD_SHA256:?}" --require-key >/dev/null
     else
-      python3 -IB Packaging/payload.py "$root" >/dev/null
+      python3 -IB Packaging/payload.py "$root" --require-key >/dev/null
     fi
+    bash Scripts/update-release.sh "$root" --check-key
     ;;
   *) exit 2 ;;
 esac
@@ -42,6 +43,12 @@ if [[ -f "$app/Contents/MacOS/NivreluneWorkerMLX" ]]; then
   sign_item "$app/Contents/Frameworks/libmlx.dylib"
   sign_item --identifier jp.nivrelune.worker.mlx "$app/Contents/MacOS/NivreluneWorkerMLX"
 fi
+sparkle="$app/Contents/Frameworks/Sparkle.framework"
+sign_item "$sparkle/Versions/B/XPCServices/Installer.xpc"
+sign_item --preserve-metadata=entitlements "$sparkle/Versions/B/XPCServices/Downloader.xpc"
+sign_item "$sparkle/Versions/B/Autoupdate"
+sign_item "$sparkle/Versions/B/Updater.app"
+sign_item "$sparkle"
 sign_item "$driver"
 sign_item --entitlements Packaging/App.entitlements "$app"
 codesign --verify --strict --deep "$app"

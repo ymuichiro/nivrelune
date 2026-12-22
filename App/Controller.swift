@@ -22,7 +22,7 @@ enum SeparationBackend: String, Equatable {
     case mlx = "MLX（GPU）"
 }
 
-// Detached task retains this object until C++ has reaped the worker. Cancellation
+// Detached task retains this object until the core has reaped the worker. Cancellation
 // is atomic and does not wait on the main thread.
 private final class RegistrationJob: @unchecked Sendable {
     let handle: OpaquePointer
@@ -36,6 +36,7 @@ private final class RegistrationJob: @unchecked Sendable {
 
 @MainActor
 final class Controller: ObservableObject {
+    @Published private(set) var updateReserved = false
     @Published private(set) var microphones: [Mic] = []
     @Published private(set) var selectedID: String
     @Published private(set) var streaming = false
@@ -133,6 +134,26 @@ final class Controller: ObservableObject {
         timer = t
     }
 
+    var canPresentUpdate: Bool {
+        guard engine == nil, !streaming, !permissionRequestPending, !registrationPreparing,
+              operation != .enrollment, operation != .comparison,
+              !comparisonPreparing, !comparisonActive, comparisonPlayback == nil else { return false }
+        switch registration {
+        case .recording, .processing: return false
+        default: return true
+        }
+    }
+
+    func reserveForUpdate() -> Bool {
+        guard canPresentUpdate else { return false }
+        updateReserved = true
+        return true
+    }
+
+    func releaseUpdateReservation() {
+        updateReserved = false
+    }
+
     func stop() {
         running = false
         timer?.invalidate()
@@ -145,7 +166,7 @@ final class Controller: ObservableObject {
     }
 
     func retryIO() {
-        guard running else { return }
+        guard !updateReserved, running else { return }
         guard let operation else {
             refresh()
             ioError = nil
@@ -325,7 +346,7 @@ final class Controller: ObservableObject {
     }
 
     func startStreaming() {
-        guard running, engine == nil, operation != .enrollment else { return }
+        guard !updateReserved, running, engine == nil, operation != .enrollment else { return }
         switch registration {
         case .recording, .processing: return
         default: break
@@ -526,7 +547,7 @@ final class Controller: ObservableObject {
     }
 
     func beginRegistration() {
-        guard running else { return }
+        guard !updateReserved, running else { return }
         guard !comparisonActive else { return }
         stopComparisonPlayback()
         cancelRegistration()
@@ -635,7 +656,7 @@ final class Controller: ObservableObject {
     }
 
     func beginComparison() {
-        guard running, enrolled, operation != .enrollment, !comparisonCapture.isRecording else { return }
+        guard !updateReserved, running, enrolled, operation != .enrollment, !comparisonCapture.isRecording else { return }
         switch registration {
         case .recording, .processing: return
         default: break
@@ -760,7 +781,7 @@ final class Controller: ObservableObject {
     }
 
     private func canPlayComparisonAudio() -> Bool {
-        guard running, !streaming, engine == nil, operation != .enrollment, !comparisonCapture.isRecording else { return false }
+        guard !updateReserved, running, !streaming, engine == nil, operation != .enrollment, !comparisonCapture.isRecording else { return false }
         switch registration {
         case .recording, .processing: return false
         default: break

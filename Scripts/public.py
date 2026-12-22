@@ -59,7 +59,8 @@ def inventory():
     if (ROOT/'.git').exists():
         tracked = set(s.decode() for s in git('ls-files', '-z', '--cached', '--others',
                                               '--exclude-standard').split(b'\0') if s)
-        return tracked
+        deleted = set(s.decode() for s in git('ls-files', '-z', '--deleted').split(b'\0') if s)
+        return tracked - deleted
     names = set()
     for base, dirs, files in os.walk(ROOT):
         top = Path(base)

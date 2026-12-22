@@ -17,7 +17,8 @@ TESTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS))
 from runtime import HOP, PROFILE_BYTES, RATE, cpu_seconds, dbfs, fixture, similarity
 
-PROFILE_SHAPES = ((257, 376), (32, 2, 64, 298), (32, 2, 298, 64))
+PROFILE_SHAPES = (("enroll_n", (257, 376)), ("k", (32, 2, 64, 298)),
+                  ("v", (32, 2, 298, 64)))
 MAGIC = b"VoxLock-1.2.0-v2"
 LABELS = ("cpu", "mlx_fp16")
 
@@ -47,8 +48,11 @@ def compare_profiles(label: str, reference: bytes, candidate: bytes) -> None:
     actual = array.array("f")
     ref.frombytes(reference[len(MAGIC):])
     actual.frombytes(candidate[len(MAGIC):])
+    expected = sum(math.prod(shape) for _, shape in PROFILE_SHAPES)
+    if len(ref) != expected or len(actual) != expected:
+        raise ValueError("invalid enrollment profile shape")
     offset = 0
-    for name, shape in zip(("enroll_n", "k", "v"), PROFILE_SHAPES, strict=True):
+    for name, shape in PROFILE_SHAPES:
         length = math.prod(shape)
         end = offset+length
         print(f"{label} enrollment_{name}_snr_db={similarity(ref, actual, offset, end):.2f}", flush=True)
