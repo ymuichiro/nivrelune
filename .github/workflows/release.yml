@@ -192,6 +192,6 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq '.sha')" == "$GITHUB_SHA" ]] || exit 1
-          gh release create "$RELEASE_TAG" *.pkg *.zip appcast*.xml SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          gh release create "$RELEASE_TAG" ./*.pkg ./*.zip ./appcast*.xml SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag --title "Nivrelune $VERSION" \
             --notes "Apple Silicon / macOS 15+. Source commit $GITHUB_SHA. See README.md for setup and fallback behavior. The 50 ms latency goal is not met by the default configuration."

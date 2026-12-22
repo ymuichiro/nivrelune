@@ -38,7 +38,7 @@ for bin in "${sparkle_bins[@]}"; do
   [[ -x "$bin" ]] || exit 1
   xcrun lipo "$bin" -verify_arch arm64
   xcrun lipo "$bin" -verify_arch x86_64
-  xcrun vtool -show-build -arch arm64 "$bin" | grep -Eq 'minos 12\.0([[:space:]]|$)'
+  xcrun vtool -show-build -arch arm64 "$bin" | grep -E 'minos 12\.0([[:space:]]|$)' >/dev/null
 done
 otool -L "$app/Contents/MacOS/Nivrelune" | grep -F '@rpath/Sparkle.framework/Versions/B/Sparkle' >/dev/null
 otool -l "$app/Contents/MacOS/Nivrelune" | awk '/LC_RPATH/{getline; getline; print $2}' | grep -Fx '@executable_path/../Frameworks' >/dev/null
@@ -66,7 +66,7 @@ for bin in "$app/Contents/MacOS/Nivrelune" "$worker" "$lib" "$driver/Contents/Ma
   xcrun lipo "$bin" -verify_arch arm64
   minos='15\.0'
   [[ "$bin" != "$lib" ]] || minos='14\.0'
-  xcrun vtool -show-build "$bin" | grep -Eq "minos $minos([[:space:]]|$)"
+  xcrun vtool -show-build "$bin" | grep -E "minos $minos([[:space:]]|$)" >/dev/null
 done
 codesign --verify --deep --strict "$app"
 for item in "$app" "$driver" "$worker" "$lib" "${sparkle_code[@]}" ${mlx_bins[@]+"${mlx_bins[@]}"}; do
