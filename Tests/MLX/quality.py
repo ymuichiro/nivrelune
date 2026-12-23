@@ -156,6 +156,8 @@ def main() -> int:
         parser.add_argument(label, type=Path)
     parser.add_argument("--batch", type=int, choices=(1, 3), default=3)
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--reference-mlx", type=Path,
+                        help="verify bit-identical streaming output to an earlier MLX worker with the same CPU profile")
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("timeout must be positive")
@@ -186,6 +188,18 @@ def main() -> int:
                 reference = output
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             print(f"{label} FAILED: {error}", flush=True)
+            failed = True
+    if args.reference_mlx is not None and cpu_profile is not None:
+        try:
+            baseline = stream_worker("mlx_reference", args.reference_mlx.resolve(), cpu_profile,
+                                     source, args.batch, args.timeout)
+            candidate = stream_worker("mlx_candidate", args.mlx_fp16.resolve(), cpu_profile,
+                                      source, args.batch, args.timeout)
+            identical = baseline.tobytes() == candidate.tobytes()
+            print(f"mlx_stream_bit_identical={identical} samples={len(candidate)}", flush=True)
+            failed |= not identical
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            print(f"MLX stream equivalence FAILED: {error}", flush=True)
             failed = True
     return int(failed)
 

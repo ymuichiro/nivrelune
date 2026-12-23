@@ -418,7 +418,9 @@ final class MLXGraph: WorkerGraph {
         var values = constants
         for i in inputs.indices {
             guard let index = inputs[i] else { throw WorkerFailure(4) }
-            values[index] = .array(args[i].cast(waveform[i] ? MLX_FLOAT32 : dtype))
+            let expected = waveform[i] ? MLX_FLOAT32 : dtype
+            try require(args[i].dtype == expected, 4)
+            values[index] = .array(args[i])
         }
         for node in nodes {
             let args = node.inputs.map { $0.map { values[$0] } ?? .absent }
@@ -426,15 +428,30 @@ final class MLXGraph: WorkerGraph {
             try require(results.count == node.outputs.count, 4)
             for (i, index) in node.outputs.enumerated() { if let index { values[index] = results[i] } }
         }
-        return try outputs.map { index in
+        return try outputs.enumerated().map { position, index in
             guard let index else { throw WorkerFailure(4) }
-            return values[index].array.cast(MLX_FLOAT32)
+            // Keep recurrent state in the dtype required by the next chunk.
+            // Waveform frames and exported enrollment features remain Float32.
+            let target = enrollment || position == 0 ? MLX_FLOAT32 : dtype
+            return values[index].array.cast(target)
         }
     }
 
     func tensor(_ data: [Float], shape: [Int]) throws -> MX {
         try require(shape.allSatisfy { $0 > 0 && $0 <= Int(Int32.max) } && shape.reduce(1, *) == data.count, 4)
         return MX(data, shape)
+    }
+    func streamTensor(_ data: [Float], shape: [Int]) throws -> MX {
+        try require(!enrollment, 4)
+        let value = try tensor(data, shape: shape).cast(dtype)
+        // Evaluate the fixed enrollment inputs and initial states once, before
+        // the first chunk, rather than converting them inside each graph call.
+        MX.eval([value])
+        return value
+    }
+    func stateShape(_ tensor: MX) throws -> [Int] {
+        try require(!enrollment && tensor.dtype == dtype, 4)
+        return tensor.dims
     }
     func run(_ inputs: [MX]) throws -> [MX] {
         let input = MX.arrays(inputs)

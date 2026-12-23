@@ -348,6 +348,62 @@ impl Engine {
     }
 }
 
+// Drain a ready nonblocking pipe without re-polling for every worker
+// response. Keep a bound on read attempts so request writes and cancellation
+// are serviced even if the worker can keep the pipe readable.
+const RESPONSE_DRAIN_LIMIT: usize = 64;
+#[derive(Default)]
+struct ResponseReader {
+    packet: Packet,
+    partial: usize,
+}
+impl ResponseReader {
+    fn drain(&mut self, t: &Timeline, id: u32, fd: i32, sent: &Queue<Packet>) -> Result<(), i32> {
+        for _ in 0..RESPONSE_DRAIN_LIMIT {
+            if t.mode.load(SeqCst) < READY || t.generation.load(SeqCst) != id {
+                break;
+            }
+            let got = unsafe {
+                read(
+                    fd,
+                    self.packet
+                        .x
+                        .as_mut_ptr()
+                        .cast::<u8>()
+                        .add(self.partial)
+                        .cast(),
+                    4 * HOP - self.partial,
+                )
+            };
+            if got <= 0 {
+                if got == 0 || !retryable() {
+                    return Err(DIED);
+                }
+                break;
+            }
+            self.partial += got as usize;
+            if self.partial == 4 * HOP {
+                self.partial = 0;
+                let Some(source) = sent.front() else {
+                    return Err(INVALID);
+                };
+                sent.pop();
+                self.packet.seq = source.seq;
+                self.packet.generation = id;
+                self.packet.time = source.time;
+                if unsafe { nl_wire_valid_pcm(self.packet.x.as_ptr(), HOP) } == 0 {
+                    return Err(INVALID);
+                }
+                t.measure(t.micros().saturating_sub(self.packet.time));
+                if !t.results.push(self.packet) {
+                    return Err(CONGESTION);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn run(t: Arc<Timeline>, path: CString, mlx: bool, id: u32, mut profile: Vec<u8>) {
     #[cfg(target_os = "macos")]
     unsafe {
@@ -385,9 +441,9 @@ fn run(t: Arc<Timeline>, path: CString, mlx: bool, id: u32, mut profile: Vec<u8>
         return;
     }
     let sent = Queue::new(Packet::default());
-    let mut result = Packet::default();
+    let mut reader = ResponseReader::default();
     let mut writing = Packet::default();
-    let (mut partial, mut written) = (0, 0);
+    let mut written = 0;
     let mut have_write = false;
     let started = Instant::now();
     while t.mode.load(SeqCst) >= READY && t.generation.load(SeqCst) == id {
@@ -428,40 +484,9 @@ fn run(t: Arc<Timeline>, path: CString, mlx: bool, id: u32, mut profile: Vec<u8>
             return;
         }
         if fds[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL) != 0 {
-            let got = unsafe {
-                read(
-                    worker.recv,
-                    result.x.as_mut_ptr().cast::<u8>().add(partial).cast(),
-                    4 * HOP - partial,
-                )
-            };
-            if got <= 0 {
-                if got == 0 || !retryable() {
-                    t.fail(id, DIED);
-                    return;
-                }
-            } else {
-                partial += got as usize;
-                if partial == 4 * HOP {
-                    partial = 0;
-                    let Some(source) = sent.front() else {
-                        t.fail(id, INVALID);
-                        return;
-                    };
-                    sent.pop();
-                    result.seq = source.seq;
-                    result.generation = id;
-                    result.time = source.time;
-                    if unsafe { nl_wire_valid_pcm(result.x.as_ptr(), HOP) } == 0 {
-                        t.fail(id, INVALID);
-                        return;
-                    }
-                    t.measure(t.micros().saturating_sub(result.time));
-                    if !t.results.push(result) {
-                        t.fail(id, CONGESTION);
-                        return;
-                    }
-                }
+            if let Err(code) = reader.drain(&t, id, worker.recv, &sent) {
+                t.fail(id, code);
+                return;
             }
         }
         if have_write && fds[1].revents & (POLLOUT | POLLHUP | POLLERR | POLLNVAL) != 0 {
@@ -1070,6 +1095,120 @@ pub unsafe extern "C" fn nl_test_histogram(e: *const Engine, index: i32) -> u64 
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    use std::fs::File;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    fn response_pipe() -> (OwnedFd, File) {
+        let mut fds = [-1; 2];
+        assert_eq!(unsafe { pipe(fds.as_mut_ptr()) }, 0);
+        let (reader, writer) = unsafe { (OwnedFd::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) };
+        assert_eq!(unsafe { fcntl(reader.as_raw_fd(), F_SETFL, O_NONBLOCK) }, 0);
+        (reader, writer)
+    }
+
+    fn write_samples(writer: &mut File, data: &[f32]) {
+        let bytes = unsafe {
+            std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), std::mem::size_of_val(data))
+        };
+        writer.write_all(bytes).unwrap();
+    }
+
+    #[test]
+    fn response_drain_preserves_packet_order_and_partial_reads() {
+        let t = Timeline::new();
+        t.mode.store(READY, SeqCst);
+        t.generation.store(7, SeqCst);
+        let sent = Queue::new(Packet::default());
+        for seq in 10..13 {
+            assert!(sent.push(Packet {
+                seq,
+                time: seq * 10,
+                generation: 7,
+                ..Packet::default()
+            }));
+        }
+        let (fd, mut writer) = response_pipe();
+        write_samples(&mut writer, &[0.25; HOP]);
+        write_samples(&mut writer, &[-0.5; HOP]);
+        write_samples(&mut writer, &[0.125; HOP / 2]);
+        let mut reader = ResponseReader::default();
+        assert_eq!(reader.drain(&t, 7, fd.as_raw_fd(), &sent), Ok(()));
+        assert_eq!(reader.partial, 2 * HOP);
+        assert_eq!(sent.count(), 1);
+        assert_eq!(t.measured.load(SeqCst), 2);
+        for (seq, value) in [(10, 0.25), (11, -0.5)] {
+            let packet = t.results.front().unwrap();
+            assert_eq!(
+                (packet.seq, packet.generation, packet.time),
+                (seq, 7, seq * 10)
+            );
+            assert_eq!(packet.x, [value; HOP]);
+            t.results.pop();
+        }
+        assert!(t.results.front().is_none());
+
+        write_samples(&mut writer, &[0.375; HOP / 2]);
+        assert_eq!(reader.drain(&t, 7, fd.as_raw_fd(), &sent), Ok(()));
+        let packet = t.results.front().unwrap();
+        assert_eq!((packet.seq, packet.generation, packet.time), (12, 7, 120));
+        assert_eq!(packet.x[..HOP / 2], [0.125; HOP / 2]);
+        assert_eq!(packet.x[HOP / 2..], [0.375; HOP / 2]);
+        assert_eq!(reader.partial, 0);
+        assert_eq!(sent.count(), 0);
+        assert_eq!(t.measured.load(SeqCst), 3);
+    }
+
+    #[test]
+    fn response_drain_honors_cancellation_and_wire_errors() {
+        let t = Timeline::new();
+        let sent = Queue::new(Packet::default());
+        let (fd, mut writer) = response_pipe();
+        let mut reader = ResponseReader::default();
+        assert!(sent.push(Packet::default()));
+        write_samples(&mut writer, &[0.5; HOP]);
+        assert_eq!(reader.drain(&t, 0, fd.as_raw_fd(), &sent), Ok(()));
+        t.mode.store(READY, SeqCst);
+        assert_eq!(reader.drain(&t, 1, fd.as_raw_fd(), &sent), Ok(()));
+        assert_eq!(sent.count(), 1);
+        assert_eq!(t.measured.load(SeqCst), 0);
+        assert_eq!(reader.drain(&t, 0, fd.as_raw_fd(), &sent), Ok(()));
+        assert_eq!(sent.count(), 0);
+        assert_eq!(t.measured.load(SeqCst), 1);
+
+        assert!(sent.push(Packet::default()));
+        write_samples(&mut writer, &[f32::NAN; HOP]);
+        assert_eq!(reader.drain(&t, 0, fd.as_raw_fd(), &sent), Err(INVALID));
+        assert_eq!(t.measured.load(SeqCst), 1);
+        write_samples(&mut writer, &[0.5; HOP]);
+        assert_eq!(reader.drain(&t, 0, fd.as_raw_fd(), &sent), Err(INVALID));
+        assert_eq!(t.measured.load(SeqCst), 1);
+
+        assert!(sent.push(Packet::default()));
+        write_samples(&mut writer, &[0.5; HOP / 2]);
+        drop(writer);
+        assert_eq!(reader.drain(&t, 0, fd.as_raw_fd(), &sent), Err(DIED));
+        assert_eq!(reader.partial, 2 * HOP);
+        assert_eq!(sent.count(), 1);
+        assert_eq!(t.measured.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn response_drain_honors_queue_capacity() {
+        let t = Timeline::new();
+        t.mode.store(READY, SeqCst);
+        let sent = Queue::new(Packet::default());
+        for _ in 0..64 {
+            assert!(t.results.push(Packet::default()));
+        }
+        assert!(sent.push(Packet::default()));
+        let (fd, mut writer) = response_pipe();
+        write_samples(&mut writer, &[0.25; HOP]);
+        let mut reader = ResponseReader::default();
+        assert_eq!(reader.drain(&t, 0, fd.as_raw_fd(), &sent), Err(CONGESTION));
+        assert_eq!(t.results.count(), 64);
+    }
 
     unsafe extern "C" fn close_fixture(_: *mut c_void) {}
 

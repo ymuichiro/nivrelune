@@ -5,13 +5,18 @@ umask 077
 export MACOSX_DEPLOYMENT_TARGET=15.0
 cd "$(dirname "$0")/.."
 usage() {
-  echo 'Usage: bash Tests/e2e.sh prepare | compile | latency WORKER | file WORKER | performance WORKER [SECONDS] | soak WORKER | file-hal | file-hal-worker WORKER | file-split WORKER | quick --live | full --live | check-uninstalled' >&2
+  echo 'Usage: bash Tests/e2e.sh prepare | compile | latency WORKER | file WORKER | performance WORKER [SECONDS] | soak WORKER [cpu|mlx] | file-hal | file-hal-worker WORKER | file-split WORKER | quick --live | full --live | check-uninstalled' >&2
+  echo "soak: 30分。WORKERはCPUワーカーのパス。mlxは同じディレクトリのNivreluneWorkerMLXを使用します（既定: cpu）。" >&2
   exit 2
 }
 mode="${1:-}"
 case "$mode" in
   prepare|compile|file-hal|check-uninstalled) [[ $# == 1 ]] || usage ;;
-  latency|file|soak|file-hal-worker|file-split) [[ $# == 2 && -f "$2" && -x "$2" ]] || usage ;;
+  latency|file|file-hal-worker|file-split) [[ $# == 2 && -f "$2" && -x "$2" ]] || usage ;;
+  soak)
+    backend="${3-cpu}"
+    [[ $# -ge 2 && $# -le 3 && -f "$2" && -x "$2" && ( "$backend" == cpu || "$backend" == mlx ) ]] || usage
+    ;;
   performance)
     seconds="${3-30}"
     [[ $# -ge 2 && $# -le 3 && -f "$2" && -x "$2" && "$seconds" =~ ^[1-9][0-9]{0,2}$ ]] || usage
@@ -124,7 +129,7 @@ if [[ "$mode" == file ]]; then
 fi
 if [[ "$mode" == soak ]]; then
   bash Worker/prepare.sh --check
-  "$work/latency" "$2" "$voice" --performance-separate "$PWD/Worker/Tests/voxlock_test_call.wav" 1800
+  "$work/latency" "$2" "$voice" --performance-separate "$PWD/Worker/Tests/voxlock_test_call.wav" 1800 "$backend"
   exit 0
 fi
 if [[ "$mode" == performance ]]; then

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>Nivrelune 1.2.1</title>
+  <title>Nivrelune 1.2.2</title>
   <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
   <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
   <volume-check><allowed-os-versions><os-version min="15.0"/></allowed-os-versions></volume-check>
   <choices-outline><line choice="main"/></choices-outline>
   <choice id="main" visible="false" title="Nivrelune"><pkg-ref id="jp.nivrelune.pkg"/></choice>
-  <pkg-ref id="jp.nivrelune.pkg" version="1.2.1">#NivreluneCore.pkg</pkg-ref>
+  <pkg-ref id="jp.nivrelune.pkg" version="1.2.2">#NivreluneCore.pkg</pkg-ref>
 </installer-gui-script>

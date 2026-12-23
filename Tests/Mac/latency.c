@@ -145,11 +145,13 @@ static void report(Process p,const char *name) {
     printf("process=%s samples=%u wall_s=%.3f cpu_s=%.3f cpu_pct_one_core=%.2f peak_rss_mib=%.2f peak_footprint_mib=%.2f\n",
         name,p.count,wall,cpu,cpu*100/wall,p.rss/1048576.,p.footprint/1048576.);
 }
-static NLEngine *make(const char *path,const float *voice) {
+static NLEngine *make(const char *path,const float *voice,bool mlx) {
     NLEngine *e=nl_create(path);
     require(e,"create engine");
     nl_test_configure(e,target());
     if(voice) {
+        nl_use_mlx(e,mlx);
+        if(mlx) require(nl_mlx_available(e),"MLX worker unavailable");
         int32_t n=0;
         uint8_t *profile=nl_enroll(path,voice,48000,&n);
         require(profile && n>0,"enrollment");
@@ -158,6 +160,7 @@ static NLEngine *make(const char *path,const float *voice) {
         uint64_t end=micros()+16000000;
         while(nl_stats(e).mode==1 && micros()<end) usleep(2000);
         require(nl_stats(e).mode==2,"worker startup");
+        require(nl_using_mlx(e)==mlx,"unexpected separation backend");
     }
     return e;
 }
@@ -172,18 +175,25 @@ static NLStats replay(NLEngine *e,const float *source,int samples,float *dest,in
         worker.pid=children[0];
     }
     uint64_t start=micros(),worst=0;
+    bool diagnosed=false;
     for(int b=0;b<blocks+perf;b++) {
+        uint64_t due=start+(uint64_t)b*8000,wake_late=0,ingest_late=0,play_late=0;
         if(paced && e) {
-            uint64_t due=start+(uint64_t)b*8000,now=micros();
+            uint64_t now=micros();
             if(now<due) usleep((useconds_t)(due-now));
             now=micros();
-            if(now>due && now-due>worst) worst=now-due;
+            if(now>due) wake_late=now-due;
+            if(wake_late>worst) worst=wake_late;
         }
         if(perf && b>=250 && b%125==0) {sample(&host); if(separate) sample(&worker);}
         if(b==blocks) break;
         float data[frames],received[frames];
         for(int j=0;j<frames;j++) data[j]=source[((b*frames+j)/3)%samples];
         if(e) {
+            if(perf) {
+                uint64_t now=micros();
+                if(now>due) ingest_late=now-due;
+            }
             nl_test_ingest(e,data,frames);
             int submitted=b+1;
             if(separate && !paced && submitted>3 && (submitted-3)%NL_BATCH==0) {
@@ -193,8 +203,21 @@ static NLStats replay(NLEngine *e,const float *source,int samples,float *dest,in
                     usleep(200);
                 }
             }
+            if(perf) {
+                uint64_t now=micros();
+                if(now>due) play_late=now-due;
+            }
             nl_test_play(e,data,frames);
-            if(separate) require(nl_stats(e).mode>=2,"stream interrupted");
+            if(separate) {
+                NLStats state=nl_stats(e);
+                if(perf && (state.mode<2 || (!diagnosed &&
+                    (state.inputFailed || state.missing || state.overdue || state.earlyFades)))) {
+                    fprintf(stderr,"DIAGNOSTIC block=%d elapsed_s=%.3f mode=%d early_fades=%llu missing=%llu overdue=%llu input_failed=%d wake_late_us=%llu ingest_late_us=%llu play_late_us=%llu\n",
+                        b,b*.008,state.mode,state.earlyFades,state.missing,state.overdue,state.inputFailed,wake_late,ingest_late,play_late);
+                    diagnosed=true;
+                }
+                require(state.mode>=2,"stream interrupted");
+            }
         }
         pass(&f,b*frames,data,dest?dest+b*frames:received);
     }
@@ -231,7 +254,10 @@ int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--self-test")) {selfTest();return 0;}
     require(argc>=3,"expected worker and voice");
     float *voice=readWave(argv[2],48000);
-    bool perf=argc==6 && (!strcmp(argv[3],"--performance-bypass") || !strcmp(argv[3],"--performance-separate"));
+    bool separatePerf=(argc==6 || argc==7) && !strcmp(argv[3],"--performance-separate");
+    bool perf=separatePerf || (argc==6 && !strcmp(argv[3],"--performance-bypass"));
+    bool mlx=argc==7 && !strcmp(argv[6],"mlx");
+    if(argc==7) require(separatePerf && (mlx || !strcmp(argv[6],"cpu")),"performance backend");
     bool file=argc==5 && !strcmp(argv[3],"--file-mix");
     bool clocked=argc==4 && !strcmp(argv[3],"--sample-clock");
     require(perf || file || clocked || argc==3,"arguments");
@@ -240,17 +266,22 @@ int main(int argc,char **argv) {
     if(perf) {
         int seconds=atoi(argv[5]);
         require(seconds>=1 && seconds<=1800,"measurement duration");
-        NLEngine *e=make(argv[1],!strcmp(argv[3],"--performance-separate")?voice:NULL);
+        NLEngine *e=make(argv[1],separatePerf?voice:NULL,mlx);
+        if(argc==7) {
+            printf("backend=%s\n",nl_using_mlx(e)?"mlx":"cpu");
+            fflush(stdout);
+        }
         replay(e,mix,callSamples,NULL,(seconds+2)*125,true,true);
+        if(separatePerf) require(nl_using_mlx(e)==mlx,"separation backend changed");
         nl_destroy(e);
     } else {
         int blocks=file?callSamples/hop:750;
         int samples=file?callSamples:48000;
         float *dry=buffer(blocks*frames),*wet=buffer(blocks*frames);
-        NLEngine *bypass=file?make(argv[1],NULL):NULL;
+        NLEngine *bypass=file?make(argv[1],NULL,false):NULL;
         replay(bypass,mix,samples,dry,blocks,false,false);
         if(bypass) nl_destroy(bypass);
-        NLEngine *e=make(argv[1],voice);
+        NLEngine *e=make(argv[1],voice,false);
         NLStats s=replay(e,mix,samples,wet,blocks,!file&&!clocked,false);
         nl_destroy(e);
         if(file) {

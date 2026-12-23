@@ -137,7 +137,16 @@ protocol WorkerGraph {
     associatedtype Tensor: WorkerTensor
     init(enroll: Bool) throws
     func tensor(_ data: [Float], shape: [Int]) throws -> Tensor
+    func streamTensor(_ data: [Float], shape: [Int]) throws -> Tensor
+    func stateShape(_ tensor: Tensor) throws -> [Int]
     func run(_ inputs: [Tensor]) throws -> [Tensor]
+}
+
+extension WorkerGraph {
+    func streamTensor(_ data: [Float], shape: [Int]) throws -> Tensor {
+        try tensor(data, shape: shape)
+    }
+    func stateShape(_ tensor: Tensor) throws -> [Int] { try tensor.shape() }
 }
 
 func enroll<G: WorkerGraph>(_ backend: G.Type) throws {
@@ -179,9 +188,9 @@ final class Stream<G: WorkerGraph> {
     init() throws {
         let voice = try loadProfile()
         graph = try G(enroll: false)
-        voices = try [graph.tensor(Array(voice[..<spectralSize]), shape: voiceShapes[0]),
-                      graph.tensor(Array(voice[spectralSize..<spectralSize + attentionSize]), shape: voiceShapes[1]),
-                      graph.tensor(Array(voice[(spectralSize + attentionSize)...]), shape: voiceShapes[2])]
+        voices = try [graph.streamTensor(Array(voice[..<spectralSize]), shape: voiceShapes[0]),
+                      graph.streamTensor(Array(voice[spectralSize..<spectralSize + attentionSize]), shape: voiceShapes[1]),
+                      graph.streamTensor(Array(voice[(spectralSize + attentionSize)...]), shape: voiceShapes[2])]
         guard let ola = nl_worker_ola_create() else { throw WorkerFailure(4) }
         synthesis = ola
         try resetState()
@@ -198,7 +207,7 @@ final class Stream<G: WorkerGraph> {
 
     private func resetState() throws {
         let zeros = [Float](repeating: 0, count: stateCount)
-        states = try [graph.tensor(zeros, shape: stateShape), graph.tensor(zeros, shape: stateShape)]
+        states = try [graph.streamTensor(zeros, shape: stateShape), graph.streamTensor(zeros, shape: stateShape)]
     }
 
     private func infer(_ count: Int) throws -> G.Tensor {
@@ -207,7 +216,7 @@ final class Stream<G: WorkerGraph> {
         let result = try graph.run([wave] + voices + states)
         try require(result.count == 3, 4)
         try require(try result[0].count() == count * fft, 4)
-        try require(try result[1].shape() == stateShape && result[2].shape() == stateShape, 4)
+        try require(try graph.stateShape(result[1]) == stateShape && graph.stateShape(result[2]) == stateShape, 4)
         states = Array(result[1...])
         return result[0]
     }
