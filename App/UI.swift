@@ -542,12 +542,11 @@ private struct ProcessingSettings: View {
         .padding(24)
         .frame(width: 430)
         .fixedSize(horizontal: false, vertical: true)
-        .alert("音声分離の方式を切り替えますか？", isPresented: $confirmSwitch) {
-            Button("切り替える") { controller.setMLXEnabled(requestedMLX) }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("再起動中は原音が出力され、周囲の声も通話先に届きます。")
-        }
+        .notelligentConfirmation(
+            Text("音声分離の方式を切り替えますか？"), isPresented: $confirmSwitch,
+            message: Text("再起動中は原音が出力され、周囲の声も通話先に届きます。"),
+            confirmTitle: Text("切り替える"), cancelTitle: Text("キャンセル"),
+            onConfirm: { controller.setMLXEnabled(requestedMLX) })
     }
 }
 
@@ -633,11 +632,12 @@ private struct VoiceRegistration: View {
                 if controller.registration.busy || controller.registrationPreparing {
                     Button("中止") { controller.cancelRegistration() }.keyboardShortcut(.cancelAction)
                 } else if controller.registration == .success {
-                    Button("完了", action: close).keyboardShortcut(.defaultAction)
+                    NotelligentPrimaryButton("完了", action: close)
+                        .keyboardShortcut(.defaultAction)
                 } else {
                     Button("閉じる", action: close).keyboardShortcut(.cancelAction)
-                    Button(controller.registration == .idle ? "開始" : "もう一度開始") {
-                        controller.beginRegistration()
+                    NotelligentPrimaryButton(action: { controller.beginRegistration() }) {
+                        Text(controller.registration == .idle ? "開始" : "もう一度開始")
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!controller.microphones.contains { $0.id == controller.selectedID })
