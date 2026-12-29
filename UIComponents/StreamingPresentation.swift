@@ -93,10 +93,9 @@ public struct StreamingActionButton: View {
     }
 
     public var body: some View {
-        Button(action: action) {
+        NotelligentPrimaryButton(action: action) {
             Label(presentation.action.title, systemImage: presentation.action.symbol)
         }
-        .notelligentPrimaryAction()
         .accessibilityIdentifier("nl.streaming")
         .disabled(!presentation.isEnabled)
     }

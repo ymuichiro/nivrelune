@@ -19,9 +19,9 @@ Apple Silicon・macOS 15以降で使える仮想マイクです。登録した�
 
 ソースからのビルドにはXcodeとRustが必要です。`bash Tests/e2e.sh prepare` で依存ファイルを取得し、テストとローカルビルドを実行します。
 
-UI は `NotelligentUI` 1.0.0 を Swift Package Manager で取得し、`Package.resolved` で固定します。静的ライブラリとして既存の Swift コンパイラでのアプリビルドに組み込むため、macOS 15 の対応条件と SDK を維持します。
+UI は `NotelligentUI` 1.1.0 を Swift Package Manager で取得し、`Package.resolved` で固定します。静的ライブラリとして既存の Swift コンパイラでのアプリビルドに組み込むため、macOS 15 の対応条件と SDK を維持します。
 
-依存ファイルを取得済みなら `NL_OFFLINE=1 bash build.sh local` でオフラインビルドできます。共通UIの Git キャッシュがない場合は、同じタグ（コミット `a35d4673d877dbb071a5ac4aeb6deaddf57a62db`）を保存したローカルミラーを指定します。
+依存ファイルを取得済みなら `NL_OFFLINE=1 bash build.sh local` でオフラインビルドできます。共通UIの Git キャッシュがない場合は、同じタグ（コミット `bc6574917ded762ba2972c5ffc0548f282183a02`）を保存したローカルミラーを指定します。
 
 ```sh
 ui_mirror=/path/to/notelligent-ui.git

@@ -878,12 +878,14 @@ private struct ComparisonWindow: View {
                     Button("中止") { controller.cancelComparison() }
                 }
             } else {
-                Button { controller.beginComparison() } label: {
+                NotelligentPrimaryButton(action: { controller.beginComparison() }) {
                     Label("原音と分離後を5秒間録音", systemImage: "record.circle")
                 }
-                    .notelligentPrimaryAction()
-                    .disabled(busy || controller.updateReserved || !controller.enrolled || controller.comparisonPlayback != nil || controller.selectedID.isEmpty)
-                    .accessibilityIdentifier("nl.comparison.recordComparison")
+                .disabled(
+                    busy || controller.updateReserved || !controller.enrolled
+                        || controller.comparisonPlayback != nil || controller.selectedID.isEmpty
+                )
+                .accessibilityIdentifier("nl.comparison.recordComparison")
                 if !controller.enrolled {
                     Text("先に声を登録してください。").font(.caption).foregroundStyle(.secondary)
                 } else if controller.streaming {
@@ -895,12 +897,12 @@ private struct ComparisonWindow: View {
             savedComparison
         }
         .padding(24)
-        .alert("比較録音を削除しますか？", isPresented: $confirmDeletion) {
-            Button("削除", role: .destructive) { controller.deleteComparisonClip() }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("原音と分離後の録音を消去します。")
-        }
+        .notelligentConfirmation(
+            Text("比較録音を削除しますか？"), isPresented: $confirmDeletion,
+            message: Text("原音と分離後の録音を消去します。"),
+            confirmTitle: Text("削除"), confirmRole: .destructive, cancelTitle: Text("キャンセル"),
+            onConfirm: { controller.deleteComparisonClip() }
+        )
         .alert("比較録音", isPresented: Binding(
             get: { controller.comparisonError != nil },
             set: { if !$0 { controller.comparisonError = nil } }

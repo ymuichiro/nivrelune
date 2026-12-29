@@ -1,13 +1,13 @@
 {
-  "originHash" : "1bb6569d00f7d71094f1dfba0f986790a09b8b353c4529cd90410b3c32c28bab",
+  "originHash" : "7fa2f0b1bcf11b6478b2c1000d69f20c821af3157112241fd358f0e5ae590819",
   "pins" : [
     {
       "identity" : "notelligent-ui",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ymuichiro/notelligent-ui.git",
       "state" : {
-        "revision" : "a35d4673d877dbb071a5ac4aeb6deaddf57a62db",
-        "version" : "1.0.0"
+        "revision" : "bc6574917ded762ba2972c5ffc0548f282183a02",
+        "version" : "1.1.0"
       }
     }
   ],

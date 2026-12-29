@@ -6,7 +6,7 @@ let package: Package = Package(
     platforms: [.macOS(.v15)],
     products: [.library(name: "NivreluneUI", type: .static, targets: ["NivreluneUI"])],
     dependencies: [
-        .package(url: "https://github.com/ymuichiro/notelligent-ui.git", exact: "1.0.0"),
+        .package(url: "https://github.com/ymuichiro/notelligent-ui.git", exact: "1.1.0"),
     ],
     targets: [
         .target(name: "NivreluneUI",

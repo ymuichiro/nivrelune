@@ -47,7 +47,8 @@ final class StreamingPresentationTests: XCTestCase {
 
     @MainActor
     func testOffscreenPrimaryControlAndStatusAppearance() async throws {
-        _ = NSApplication.shared
+        let application: NSApplication = .shared
+        XCTAssertFalse(application.isActive)
         let states: [(String, MicStatus, StreamingPresentation)] = [
             ("stopped", .stopped, presentation(streaming: false)),
             ("separating", .on, presentation(streaming: true)),
@@ -112,6 +113,7 @@ final class StreamingPresentationTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(window.isKeyWindow)
         XCTAssertFalse(window.isMainWindow)
+        XCTAssertFalse(NSApplication.shared.isActive)
         XCTAssertEqual(hosting.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance)
         let bitmap: NSBitmapImageRep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: rect))
         hosting.cacheDisplay(in: rect, to: bitmap)
@@ -123,5 +125,7 @@ final class StreamingPresentationTests: XCTestCase {
             let output: URL = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(name).png")
             try png.write(to: output)
         }
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(NSApplication.shared.isActive)
     }
 }
