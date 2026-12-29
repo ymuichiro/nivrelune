@@ -39,6 +39,8 @@ class Policy(unittest.TestCase):
                      'Docs/../README.md', 'a.zip', '.env', 'Worker/Assets/Models/example.h'):
             self.assertTrue(pub.findings(name, b'data'))
         self.assertFalse(pub.findings('App/UI.swift', '入力マイク'.encode()))
+        self.assertFalse(pub.findings('Package.resolved', (ROOT/'Package.resolved').read_bytes()))
+        self.assertTrue(pub.findings('other.resolved', b'{}'))
 
     def test_public_inventory_handles_unstaged_deletion(self) -> None:
         isolated_env = {name: value for name, value in os.environ.items() if not name.startswith('GIT_')}
@@ -66,7 +68,7 @@ class Policy(unittest.TestCase):
                     pub.verify()
 
     def test_production_sources(self) -> None:
-        for directory in ('Audio', 'Driver', 'App', 'Worker', 'Core/src'):
+        for directory in ('Audio', 'Driver', 'App', 'UIComponents', 'Worker', 'Core/src'):
             for path in (ROOT / directory).rglob('*'):
                 if 'Tests' in path.parts or 'Assets' in path.parts:
                     continue

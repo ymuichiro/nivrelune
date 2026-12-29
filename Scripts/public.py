@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LIST = 'Scripts/source-files.txt'
 EXT = {'.c', '.rs', '.swift', '.m', '.h', '.py', '.sh', '.command', '.yml', '.md',
        '.plist', '.entitlements', '.xml', '.txt'}
-SPECIAL = {'Core/Cargo.lock', 'Core/Cargo.toml', '.gitignore', '.gitattributes', 'LICENSE', 'VERSION'}
-EXCLUDE = ('Core/target/', 'build/', 'dist/', 'Worker/Assets/Runtime/', 'Worker/Assets/Models/', 'Worker/.fetch-')
+SPECIAL = {'Core/Cargo.lock', 'Core/Cargo.toml', 'Package.resolved', '.gitignore', '.gitattributes', 'LICENSE', 'VERSION'}
+EXCLUDE = ('Core/target/', 'build/', '.build/', '.swiftpm/', 'dist/', 'Worker/Assets/Runtime/', 'Worker/Assets/Models/', 'Worker/.fetch-')
 RULES = {
     'email': r'(?i)\b[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z0-9.-]*[a-z]{2,}\b',
     'user path': r'(?i)(?:/(?:users|home|workspace/scratch)/|[A-Z]:\\users\\)[^/\\\s]+',

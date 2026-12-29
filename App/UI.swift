@@ -1,6 +1,8 @@
 import AppKit
 import Combine
 import SwiftUI
+import NotelligentUI
+import NivreluneUI
 import Darwin
 
 // The menu can disappear on focus changes. Recording belongs to a regular
@@ -19,58 +21,6 @@ private enum NivreluneApp {
         app.setActivationPolicy(.accessory)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
-    }
-}
-
-private enum MicStatus: String {
-    case unavailable = "入出力不可"
-    case stopped = "停止中"
-    case on = "分離中"
-    case recovering = "CPU復旧中"
-    case off = "分離オフ"
-
-    init(error: String?, streaming: Bool, separating: Bool, recovering: Bool) {
-        if error != nil { self = .unavailable }
-        else if !streaming { self = .stopped }
-        else if separating { self = .on }
-        else if recovering { self = .recovering }
-        else { self = .off }
-    }
-
-    var symbol: String {
-        switch self {
-        case .unavailable: return "exclamationmark.triangle.fill"
-        case .stopped: return "stop.circle"
-        case .on: return "waveform"
-        case .recovering: return "arrow.clockwise.circle"
-        case .off: return "mic.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .unavailable: return .red
-        case .stopped: return .secondary
-        case .on: return .primary
-        case .recovering: return .orange
-        case .off: return .orange
-        }
-    }
-}
-
-private extension Registration {
-    var busy: Bool {
-        switch self {
-        case .recording, .processing: return true
-        default: return false
-        }
-    }
-}
-
-@MainActor
-private extension Controller {
-    var comparisonBusy: Bool {
-        comparisonPreparing || comparisonActive
     }
 }
 
@@ -274,17 +224,10 @@ private struct StreamingControl: View {
     @ObservedObject var controller: Controller
 
     var body: some View {
-        Button {
+        StreamingActionButton(presentation: controller.streamingPresentation) {
             if controller.streaming { controller.stopStreaming() }
             else { controller.startStreaming() }
-        } label: {
-            Label(controller.streaming ? "音声処理を停止" : "音声処理を開始",
-                  systemImage: controller.streaming ? "stop.fill" : "play.fill")
         }
-        .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("nl.streaming")
-        .disabled(controller.registration.busy || controller.registrationPreparing || controller.comparisonBusy)
-        .disabled(controller.comparisonPlayback != nil || controller.updateReserved)
     }
 }
 
@@ -412,21 +355,9 @@ private struct Controls: View {
     let comparison: () -> Void
     @State private var showingDetail = false
 
-    private var status: MicStatus {
-        MicStatus(error: controller.ioError, streaming: controller.streaming, separating: controller.separating,
-                  recovering: controller.recoveringSeparation)
-    }
-
-    private var statusLine: String {
-        if !controller.streaming { return "音声処理を開始するまで仮想マイクは無音です。" }
-        if controller.recoveringSeparation { return "原音を出力しています。周囲の声も届きます。" }
-        if controller.separating, let backend = controller.separationBackend {
-            return "登録した声を分離しています · \(backend.rawValue)"
-        }
-        return controller.separating ? "登録した声を分離しています" : "周囲の声も届きます"
-    }
 
     var body: some View {
+        let presentation: MicPresentation = controller.micPresentation
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Text("Nivrelune Mic").font(.headline)
@@ -434,14 +365,12 @@ private struct Controls: View {
                 StreamingControl(controller: controller)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Label(status.rawValue, systemImage: status.symbol)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(status.tint)
+                MicStatusLabel(status: presentation.status)
                 if let error = controller.ioError {
                     Recovery(controller: controller, message: error)
-                } else {
+                } else if let statusLine: String = presentation.outputMessage {
                     Text(statusLine)
-                        .font(.callout.weight(controller.separating || !controller.streaming ? .regular : .semibold))
+                        .font(.callout.weight(presentation.outputEmphasized ? .semibold : .regular))
                         .fixedSize(horizontal: false, vertical: true)
                     if !controller.detail.isEmpty && controller.detail != statusLine {
                         Button("詳細") { showingDetail = true }
@@ -952,7 +881,7 @@ private struct ComparisonWindow: View {
                 Button { controller.beginComparison() } label: {
                     Label("原音と分離後を5秒間録音", systemImage: "record.circle")
                 }
-                    .buttonStyle(.borderedProminent)
+                    .notelligentPrimaryAction()
                     .disabled(busy || controller.updateReserved || !controller.enrolled || controller.comparisonPlayback != nil || controller.selectedID.isEmpty)
                     .accessibilityIdentifier("nl.comparison.recordComparison")
                 if !controller.enrolled {

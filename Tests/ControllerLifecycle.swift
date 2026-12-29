@@ -1,6 +1,7 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import NivreluneUI
 
 private final class FixturePreferences: ControllerPreferences {
     private var values: [String: Any] = [:]
@@ -90,6 +91,8 @@ private enum ControllerLifecycleTests {
         controller.start()
         defer { controller.stop() }
         precondition(fixture_engine_count() == 0 && !controller.streaming && permissionChecks == 0)
+        precondition(controller.streamingPresentation.action == .start && controller.streamingPresentation.isEnabled)
+        precondition(controller.micPresentation.status == .stopped)
         precondition(controller.selectedID == "test-input")
         precondition(controller.mlxEnabled && controller.mlxAvailable == nil && controller.separationBackend == nil)
         controller.refreshComparisonPlaybackDevices()
@@ -98,6 +101,7 @@ private enum ControllerLifecycleTests {
         precondition(controller.comparisonPlaybackVolume == 0.5 && routing.requests.isEmpty)
 
         precondition(controller.canPresentUpdate && controller.reserveForUpdate())
+        precondition(!controller.streamingPresentation.isEnabled)
         controller.startStreaming()
         controller.beginRegistration()
         controller.beginComparison()
@@ -108,11 +112,14 @@ private enum ControllerLifecycleTests {
         authorization = .denied
         controller.startStreaming()
         precondition(fixture_engine_count() == 0 && !controller.streaming && controller.needsMicPermission)
+        precondition(controller.streamingPresentation.action == .start && controller.streamingPresentation.isEnabled)
+        precondition(controller.micPresentation.status == .unavailable)
         precondition(controller.canPresentUpdate && controller.reserveForUpdate())
         controller.releaseUpdateReservation()
         authorization = .authorized
         controller.retryIO()
         precondition(fixture_engine_count() == 1 && controller.streaming && fixture_engine_muted() == 0 && fixture_comparison_private() == 0)
+        precondition(controller.streamingPresentation.action == .stop && controller.streamingPresentation.isEnabled)
         precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         controller.playComparisonClip(.input)
         precondition(routing.requests.isEmpty)
@@ -122,6 +129,7 @@ private enum ControllerLifecycleTests {
 
         controller.beginRegistration()
         precondition(fixture_engine_count() == 1 && fixture_engine_muted() != 0 && !controller.streaming)
+        precondition(!controller.streamingPresentation.isEnabled)
         precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         precondition(!controller.canChangeMLX && controller.separationBackend == nil)
         controller.setMLXEnabled(false)
@@ -145,12 +153,14 @@ private enum ControllerLifecycleTests {
         fixture_set_mlx_available(1)
         controller.beginComparison()
         precondition(controller.comparisonPreparing && fixture_engine_muted() != 0 && fixture_debug_armed() == 0 && fixture_comparison_private() != 0)
+        precondition(!controller.streamingPresentation.isEnabled)
         precondition(!controller.canPresentUpdate && !controller.reserveForUpdate())
         precondition(controller.separationBackend == .mlx && !controller.canChangeMLX)
         controller.setMLXEnabled(false)
         precondition(controller.mlxEnabled)
         controller.cancelComparison()
         precondition(fixture_engine_count() == 0 && !controller.streaming && !controller.comparisonActive)
+        precondition(controller.streamingPresentation.action == .start && controller.streamingPresentation.isEnabled)
 
         controller.beginComparison()
         precondition(fixture_engine_muted() != 0 && fixture_worker_requested() != 0 && fixture_debug_armed() == 0)
@@ -287,6 +297,7 @@ private enum ControllerLifecycleTests {
         func live() {
             fixture_mark_live()
             waitUntil { controller.separating && !controller.recoveringSeparation }
+            precondition(controller.micPresentation.status == .on)
         }
         func fail(_ mode: Int32) {
             fixture_mark_fault(mode)
@@ -294,6 +305,9 @@ private enum ControllerLifecycleTests {
         }
         func checkRaw() {
             precondition(controller.streaming && fixture_engine_count() == 1 && fixture_engine_muted() == 0)
+            precondition(controller.streamingPresentation.action == .stop && controller.streamingPresentation.isEnabled)
+            precondition(controller.micPresentation.status == (controller.recoveringSeparation ? .recovering : .off))
+            precondition(controller.micPresentation.outputMessage?.contains("周囲の声も届きます") == true)
         }
         live()
         let engines = fixture_engine_creations()

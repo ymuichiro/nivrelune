@@ -14,11 +14,14 @@ bash Tests/build-fixture.sh "$out"
 swiftc -swift-version 5 -O -whole-module-optimization -parse-as-library -import-objc-header Audio/Bridge.h \
     App/Storage.swift App/ClipAnalysis.swift Tests/storage.swift -o "$out/storage"
 "$out/storage"
+bash Scripts/build-ui.sh "$out"
+GIT_ALLOW_PROTOCOL=file xcrun --sdk macosx swift test --scratch-path "$PWD/build/ui-swiftpm" \
+    --disable-automatic-resolution --jobs "${NL_UI_JOBS:-2}"
 clang -std=c17 -O3 -c Tests/ControllerLifecycleBridge.c -o "$out/controller-fixture.o"
 swiftc -swift-version 5 -O -whole-module-optimization -parse-as-library \
     -import-objc-header Tests/ControllerLifecycleBridge.h App/Controller.swift App/Storage.swift \
-    App/ComparisonAudio.swift App/ClipAnalysis.swift Tests/ControllerLifecycle.swift \
-    "$out/controller-fixture.o" -o "$out/controller-fixture"
+    App/ComparisonAudio.swift App/ClipAnalysis.swift App/StreamingProjection.swift Tests/ControllerLifecycle.swift \
+    -I "$out/ui-link" "$out/ui-link/libNivreluneUI.a" "$out/controller-fixture.o" -o "$out/controller-fixture"
 "$out/controller-fixture"
 bash Driver/build.sh "$out/libnivrelune_core.a" "$out/Nivrelune"
 clang -std=c17 -O3 Driver/test_hal.c -framework CoreAudio -framework CoreFoundation -o "$out/hal"

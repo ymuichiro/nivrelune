@@ -19,6 +19,20 @@ Apple Silicon・macOS 15以降で使える仮想マイクです。登録した�
 
 ソースからのビルドにはXcodeとRustが必要です。`bash Tests/e2e.sh prepare` で依存ファイルを取得し、テストとローカルビルドを実行します。
 
+UI は `NotelligentUI` 1.0.0 を Swift Package Manager で取得し、`Package.resolved` で固定します。静的ライブラリとして既存の Swift コンパイラでのアプリビルドに組み込むため、macOS 15 の対応条件と SDK を維持します。
+
+依存ファイルを取得済みなら `NL_OFFLINE=1 bash build.sh local` でオフラインビルドできます。共通UIの Git キャッシュがない場合は、同じタグ（コミット `a35d4673d877dbb071a5ac4aeb6deaddf57a62db`）を保存したローカルミラーを指定します。
+
+```sh
+ui_mirror=/path/to/notelligent-ui.git
+NL_OFFLINE=1 GIT_CONFIG_COUNT=1 \
+  GIT_CONFIG_KEY_0="url.file://$ui_mirror/.insteadOf" \
+  GIT_CONFIG_VALUE_0=https://github.com/ymuichiro/notelligent-ui.git \
+  bash build.sh local
+```
+
+UI と制御状態の試験には合成データを使用し、実機のマイク・仮想ドライバ・更新サービスを起動しません。
+
 <details><summary>配布者向け</summary>
 
 共通処理は `Updates/`、ドライバの判定は `App/NivreluneUpdatePolicy.swift` にあります。ドライバ変更時だけドライバのビルド番号を増やします。他のアプリでは配布先と鍵を替え、ドライバ不要なら `appcast.py` の `--driver-plist` と `--pkg` を省略します。

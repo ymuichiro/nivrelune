@@ -12,6 +12,7 @@ App/MacAudio.swift
 App/MacInputDevice.swift
 App/NivreluneUpdatePolicy.swift
 App/Storage.swift
+App/StreamingProjection.swift
 App/UI.swift
 Audio/Bridge.h
 Audio/MacAudio.h
@@ -35,6 +36,8 @@ Driver/build.sh
 Driver/test_hal.c
 Driver/test_loopback.c
 LICENSE
+Package.resolved
+Package.swift
 Packaging/App.entitlements
 Packaging/Distribution.xml
 Packaging/Icon.swift
@@ -47,6 +50,7 @@ Packaging/sparkle.py
 README.md
 SETUP.ja.md
 Scripts/audit.sh
+Scripts/build-ui.sh
 Scripts/public.py
 Scripts/sign.py
 Scripts/source-files.txt
@@ -68,6 +72,7 @@ Tests/Mac/live.m
 Tests/Mac/recovery.c
 Tests/Mac/recovery.h
 Tests/ManagedInstallationTests.swift
+Tests/UI/StreamingPresentationTests.swift
 Tests/UpdatePolicyTests.swift
 Tests/analyze.sh
 Tests/build-fixture.sh
@@ -83,6 +88,7 @@ Tests/sanitize.sh
 Tests/storage.swift
 Tests/update-feed.py
 Tests/update-handoff.sh
+UIComponents/StreamingPresentation.swift
 Uninstall.command
 Updates/ManagedInstallation.swift
 Updates/UpdateCoordinator.swift

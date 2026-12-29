@@ -11,5 +11,6 @@ for file in Tests/Mac/recovery.c Tests/ControllerLifecycleBridge.c; do
   python3 -IB -c 'import plistlib,sys; sys.exit(bool(plistlib.load(open(sys.argv[1],"rb"))["diagnostics"]))' "$out/check.plist"
 done
 bash Packaging/fetch-sparkle.sh
+bash Scripts/build-ui.sh "$out"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 -parse-as-library -typecheck \
-  -D NL_MAC_APP -Xcc -DNL_MAC_APP -import-objc-header Audio/Bridge.h -F "$PWD/build/sparkle" Updates/*.swift App/*.swift
+  -D NL_MAC_APP -Xcc -DNL_MAC_APP -import-objc-header Audio/Bridge.h -I "$out/ui-link" -F "$PWD/build/sparkle" Updates/*.swift App/*.swift

@@ -42,9 +42,11 @@ ditto --norsrc "$PWD/build/sparkle/Sparkle.framework" "$app/Contents/Frameworks/
 install -m 644 build/sparkle/LICENSE "$app/Contents/Resources/Notices/Sparkle-LICENSE.txt"
 install -m 644 LICENSE "$app/Contents/Resources/Notices/Nivrelune-MIT.txt"
 bash Driver/build.sh "$NL_CORE_LIB" "$driver/Contents/MacOS/Nivrelune"
+bash Scripts/build-ui.sh "$PWD/$out"
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos15.0 \
   -O -whole-module-optimization -module-name Nivrelune -import-objc-header Audio/Bridge.h \
   -D NL_MAC_APP -Xcc -DNL_MAC_APP App/*.swift Updates/*.swift \
+  -I "$out/ui-link" "$out/ui-link/libNivreluneUI.a" \
   "$NL_CORE_LIB" -framework AudioToolbox -framework AudioUnit \
   -framework CoreAudio -framework CoreFoundation -framework AVFoundation -framework SwiftUI \
   -F "$app/Contents/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \

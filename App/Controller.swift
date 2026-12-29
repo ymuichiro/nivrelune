@@ -15,6 +15,13 @@ protocol ControllerPreferences {
 extension UserDefaults: ControllerPreferences {}
 enum Registration: Equatable {
     case idle, recording(Double), processing, success, failure(String)
+
+    var busy: Bool {
+        switch self {
+        case .recording, .processing: return true
+        default: return false
+        }
+    }
 }
 
 enum SeparationBackend: String, Equatable {
@@ -138,10 +145,7 @@ final class Controller: ObservableObject {
         guard engine == nil, !streaming, !permissionRequestPending, !registrationPreparing,
               operation != .enrollment, operation != .comparison,
               !comparisonPreparing, !comparisonActive, comparisonPlayback == nil else { return false }
-        switch registration {
-        case .recording, .processing: return false
-        default: return true
-        }
+        return !registration.busy
     }
 
     func reserveForUpdate() -> Bool {
@@ -347,11 +351,7 @@ final class Controller: ObservableObject {
 
     func startStreaming() {
         guard !updateReserved, running, engine == nil, operation != .enrollment else { return }
-        switch registration {
-        case .recording, .processing: return
-        default: break
-        }
-        guard !comparisonActive else { return }
+        guard !registration.busy, !comparisonActive else { return }
         stopComparisonPlayback()
         cpuFallbackInSession = false
         operation = .stream
@@ -650,6 +650,8 @@ final class Controller: ObservableObject {
         return store.diagnostics()
     }
 
+    var comparisonBusy: Bool { comparisonPreparing || comparisonActive }
+
     var comparisonActive: Bool {
         if case .recording = comparisonCapture { return true }
         return false
@@ -657,10 +659,7 @@ final class Controller: ObservableObject {
 
     func beginComparison() {
         guard !updateReserved, running, enrolled, operation != .enrollment, !comparisonCapture.isRecording else { return }
-        switch registration {
-        case .recording, .processing: return
-        default: break
-        }
+        guard !registration.busy else { return }
         stopComparisonPlayback()
         stopStreaming()
         operation = .comparison
